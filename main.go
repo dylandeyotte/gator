@@ -1,11 +1,15 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"log"
 	"os"
 
+	_ "github.com/lib/pq"
+
 	"github.com/dylandeyotte/Aggregator/internal/config"
+	"github.com/dylandeyotte/Aggregator/internal/database"
 )
 
 func main() {
@@ -16,17 +20,29 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// Open connection to postgres
+	db, err := sql.Open("postgres", cfg.DBURL)
+	if err != nil {
+		log.Fatal(err)
+	}
 
-	// Assign JSON to state struct
+	defer db.Close()
+	dbQueries := database.New(db)
+
+	// Set up state struct
 	s.cfg = &cfg
+	s.db = dbQueries
 
 	// Create commands map
 	cmds := commands{
 		make(map[string]func(*state, command) error),
 	}
 
-	// Register login command
+	// Register commands
 	cmds.register("login", handlerLogin)
+	cmds.register("register", handlerRegister)
+	cmds.register("users", handlerGetUsers)
+	cmds.register("reset", handlerReset)
 
 	// Check if enough arguments
 	if len(os.Args) < 2 {

@@ -44,7 +44,7 @@ func Read() (Config, error) {
 	return config, nil
 }
 
-func write(config Config) error {
+func Write(config Config) error {
 	filepath, err := getFilepath()
 	if err != nil {
 		return err
@@ -60,5 +60,5 @@ func write(config Config) error {
 
 func (c *Config) SetUser(username string) error {
 	c.CurrentUserName = username
-	return write(*c)
+	return Write(*c)
 }

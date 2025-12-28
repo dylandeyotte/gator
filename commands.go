@@ -41,6 +41,61 @@ func (c *commands) register(name string, f func(*state, command) error) {
 	c.cmd[name] = f
 }
 
+func handlerFeeds(s *state, cmd command) error {
+	feedRows, err := s.db.GetFeeds(context.Background())
+	if err != nil {
+		return err
+	}
+
+	if len(feedRows) == 0 {
+		fmt.Println("No feeds found")
+		return nil
+	}
+
+	for _, row := range feedRows {
+		fmt.Println(row)
+	}
+
+	return nil
+}
+
+func handlerAddFeed(s *state, cmd command) error {
+	// Check arg length
+	if len(cmd.args) < 2 {
+		return errors.New("not enough arguments")
+	}
+	// Retrieve user
+	user, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
+	if err != nil {
+		return err
+	}
+	// Create Feed
+	newFeed, err := s.db.CreateFeed(context.Background(), database.CreateFeedParams{
+		ID:        uuid.New(),
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+		Name:      cmd.args[0],
+		Url:       cmd.args[1],
+		UserID:    user.ID,
+	})
+	// Print results
+	fmt.Println(newFeed)
+
+	return nil
+}
+
+func handlerAgg(s *state, cmd command) error {
+	ctx := context.Background()
+
+	feed, err := fetchFeed(ctx, "https://www.wagslane.dev/index.xml")
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("Feed: %+v\n", feed)
+	return nil
+}
+
 func handlerGetUsers(s *state, cmd command) error {
 	// Get list of users
 	userList, err := s.db.GetUsers(context.Background())
@@ -108,11 +163,11 @@ func handlerLogin(s *state, cmd command) error {
 		return errors.New("No arguments found")
 	}
 	// Check if user exists
-	name, err := s.db.GetUser(context.Background(), cmd.args[0])
+	user, err := s.db.GetUser(context.Background(), cmd.args[0])
 	if err != nil {
 		return err
 	}
-	if name != cmd.args[0] {
+	if user.Name != cmd.args[0] {
 		fmt.Println("User does not exist")
 		os.Exit(1)
 	}

@@ -9,10 +9,10 @@ VALUES (
 RETURNING *;
 
 -- name: GetUser :one
-SELECT name FROM users WHERE name = $1;
+SELECT * FROM users WHERE name = $1;
 
 -- name: ClearTable :exec
-TRUNCATE TABLE users;
+DELETE FROM users;
 
 -- name: GetUsers :many
 SELECT * FROM users;

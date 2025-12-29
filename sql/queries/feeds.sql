@@ -14,3 +14,7 @@ RETURNING *;
 SELECT feeds.name, feeds.url, users.name FROM feeds
 INNER JOIN users
 ON users.id = feeds.user_id;
+
+-- name: FeedsByURL :one
+SELECT * FROM feeds
+WHERE url = $1;

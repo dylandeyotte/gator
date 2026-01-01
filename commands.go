@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,48 +14,38 @@ import (
 	"github.com/dylandeyotte/Aggregator/internal/database"
 )
 
-type state struct {
-	db  *database.Queries
-	cfg *config.Config
-}
-
-type command struct {
-	name string
-	args []string
-}
-
-type commands struct {
-	cmd map[string]func(*state, command) error
-}
-
-func (c *commands) run(s *state, cmd command) error {
-	// Check if command exists
-	runCmd, ok := c.cmd[cmd.name]
-	if !ok {
-		return errors.New("Unknown command")
-	}
-	// Run command
-	return runCmd(s, cmd)
-}
-
-func (c *commands) register(name string, f func(*state, command) error) {
-	c.cmd[name] = f
-}
-
-func middlewareLoggedIn(handler func(s *state, cmd command, user database.User) error) func(*state, command) error {
-	return func(s *state, cmd command) error {
-		if s.cfg.CurrentUserName == "" {
-			return fmt.Errorf("no username set")
+func handlerBrowse(s *state, cmd command, user database.User) error {
+	// Set browsing limit
+	limit := 2
+	if len(cmd.args) == 1 {
+		if parsed, err := strconv.Atoi(cmd.args[0]); err == nil {
+			limit = parsed
 		}
-		user, err := s.db.GetUser(context.Background(), s.cfg.CurrentUserName)
-		if err != nil {
-			return err
-		}
-		return handler(s, cmd, user)
+
 	}
+	// Grab posts
+	posts, err := s.db.GetPostsForUser(context.Background(), database.GetPostsForUserParams{
+		UserID: user.ID,
+		Limit:  int32(limit),
+	})
+	if err != nil {
+		return err
+	}
+	// Print posts
+	for _, post := range posts {
+		fmt.Println("Title:", post.Title)
+		fmt.Println("URL:", post.Url)
+		fmt.Println("Published at:", post.PublishedAt)
+		fmt.Println("Description:", post.Description)
+		fmt.Println("---------------------")
+	}
+	return nil
 }
 
 func handlerUnfollow(s *state, cmd command, user database.User) error {
+	if len(cmd.args) != 1 {
+		return fmt.Errorf("not enough arguments")
+	}
 	url := cmd.args[0]
 	// Find feed
 	feed, err := s.db.FeedsByURL(context.Background(), url)
@@ -91,6 +82,9 @@ func handlerFollowing(s *state, cmd command, user database.User) error {
 }
 
 func handlerFollow(s *state, cmd command, user database.User) error {
+	if len(cmd.args) != 1 {
+		return fmt.Errorf("not enough arguments")
+	}
 	// Get feed
 	feed, err := s.db.FeedsByURL(context.Background(), cmd.args[0])
 	if err != nil {
@@ -133,7 +127,7 @@ func handlerFeeds(s *state, cmd command) error {
 
 func handlerAddFeed(s *state, cmd command, user database.User) error {
 	// Check arg length
-	if len(cmd.args) < 2 {
+	if len(cmd.args) != 2 {
 		return errors.New("not enough arguments")
 	}
 	// Create Feed
@@ -166,15 +160,23 @@ func handlerAddFeed(s *state, cmd command, user database.User) error {
 }
 
 func handlerAgg(s *state, cmd command) error {
-	ctx := context.Background()
-
-	feed, err := fetchFeed(ctx, "https://www.wagslane.dev/index.xml")
+	// Check arg length
+	if len(cmd.args) != 1 {
+		return fmt.Errorf("invalid argument amount")
+	}
+	// Find and set time interval
+	timeBetweenRequests := cmd.args[0]
+	timeBetweenReqs, err := time.ParseDuration(timeBetweenRequests)
 	if err != nil {
 		return err
 	}
+	fmt.Printf("Collecting feeds every %v", timeBetweenReqs)
 
-	fmt.Printf("Feed: %+v\n", feed)
-	return nil
+	// Run the time interval
+	ticker := time.NewTicker(timeBetweenReqs)
+	for ; ; <-ticker.C {
+		scrapeFeeds(s)
+	}
 }
 
 func handlerGetUsers(s *state, cmd command) error {
@@ -195,10 +197,6 @@ func handlerGetUsers(s *state, cmd command) error {
 }
 
 func handlerReset(s *state, cmd command) error {
-	// Check length of arguments
-	if len(cmd.args) > 1 {
-		return errors.New("Too many arguments")
-	}
 	// Clear table
 	if err := s.db.ClearTable(context.Background()); err != nil {
 		return err
